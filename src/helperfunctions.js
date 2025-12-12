@@ -1,6 +1,7 @@
 import config from '../config.js'
 import { bot } from './bot.js';
 import { cacheGet } from './cache.js';
+import cgids from '../coingecko_ids.js';
 
 const emoji = {
     "fingerShow": "\u{1F449}",
@@ -218,6 +219,21 @@ function keyboardGlobalbanYesNo(adminid, user) {
     return keyboard;
 }
 
+/**
+ * Gets the CoinGecko ID for a given token symbol
+ * @param {string} symbol - Token symbol (e.g., 'osmo', 'atom')
+ * @returns {string|null} - CoinGecko ID or null if not found
+ */
+function getCoinGeckoId(symbol) {
+    const normalizedSymbol = symbol.toUpperCase().replace('_', '.');
+    for (const token of cgids.tokens) {
+        if (token.osmo_symbol.toUpperCase() === normalizedSymbol && token.id) {
+            return token.id;
+        }
+    }
+    return null;
+}
+
 export {
     emoji,
     isAdmin,
@@ -237,5 +253,6 @@ export {
     getFloatPrefix,
     formatFloat,
     keyboardYesNo,
-    keyboardGlobalbanYesNo
+    keyboardGlobalbanYesNo,
+    getCoinGeckoId
 }

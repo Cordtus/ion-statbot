@@ -7,10 +7,10 @@ import {
 }from './cache.js';
 
 import {
-    runImperatorHealthCheck,
+    runNumiaHealthCheck,
     runOsmoLCDhealthCheck,
     runCoinGeckoHealthCheck,
-    fetchImperatorData,
+    fetchNumiaData,
     resolveOsmoStakingStats,
     fetchGeckoData,
 } from './targets.js';
@@ -18,7 +18,7 @@ import {
 import { fsReadBlacklist, saveBlacklist } from './blacklist.js';
 import { sheetFetchSupportCommands } from './sheet.js';
 
-// poll Osmosis LCD & Imperator REST, cache data
+// poll Osmosis LCD & Numia REST, cache data
 async function intervalCacheData() {
     await resetErrorCount();
     await cacheIncrementRoundCount();
@@ -32,10 +32,10 @@ async function intervalCacheData() {
         console.log('> successfully cached ' + supportcommands.length + ' support commands from google sheet');
     }
 
-    // fetch Imperator Osmosis data
-    let imperatorHealth = await runImperatorHealthCheck();
-    if (imperatorHealth) {
-        var osmosisData = await fetchImperatorData();
+    // fetch Numia Osmosis data (replacement for Imperator)
+    let numiaTokens = await runNumiaHealthCheck();
+    if (numiaTokens) {
+        var osmosisData = await fetchNumiaData(numiaTokens);
         if (osmosisData) {
             await cacheSet('osmosis', osmosisData);
             let assetcommands = [];
@@ -47,7 +47,7 @@ async function intervalCacheData() {
                 assetcommands.push('/' + symbol);
             });
             await cacheSet('assetcommands', assetcommands);
-            console.log('> successfully cached Imperator Osmosis Stats. Last update: ' + osmosisData.lastUpdated);
+            console.log('> successfully cached Numia Osmosis Stats. Last update: ' + osmosisData.lastUpdated);
 
             let cgHealth = await runCoinGeckoHealthCheck();
             if (cgHealth) {

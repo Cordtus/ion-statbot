@@ -190,18 +190,16 @@ function generateBotCommandAnswer(msg, osmoData, stakingData) {
         case '/info': case '/start': case '/commands': case '/help': {
             text = `<b>@osmosis_statbot by ${emoji.checkmark}<a href="${config.ccStakeWithUsUrl}"> CryptoCrew</a></b>\n
 available commands:
-/chart <code>type symbol timeframe</code> - charts
+/chart <code>price symbol timeframe</code> - price charts
+/chart <code>volume symbol timeframe</code> - volume charts
 /osmosis - overview
-/ibc - ibc channel stats
-/apr - list top pools & staking apr
 /staking - staking stats
-/pool <code>poolnr</code> - pool stats
+/burn - supply & burn stats
 /tokens - supported tokens
 /tokenname - token stats
 /aprtoapy <code>aprval</code> - calculate apy\n
 datasources:
-Imperator.co API,
-OsmosisLCD, coingecko.com
+Numia, OsmosisLCD, coingecko.com
 admin: @clemensg`;
             break;
         }
@@ -305,7 +303,7 @@ ${emoji.restake} like APY? <a href="https://restake.app">Compound your rewards w
     return text;
 }
 
-async function generateSupportCommandAnswer(msg,supportCommands) {
+async function generateSupportCommandAnswer(msg, supportCommands) {
     let pic = "";
     let text = "";
     let httpOptions = {
@@ -335,11 +333,6 @@ async function generateSupportCommandAnswer(msg,supportCommands) {
     return {
         "text": text,
         "pic": pic,
-        "tgOptions": httpOptions
-    };
-    return {
-        "text": "",
-        "pic": "",
         "tgOptions": httpOptions
     };
 }

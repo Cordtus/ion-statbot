@@ -5,7 +5,7 @@
 import config from './config.js'
 import { cacheGet, cacheSet } from './src/cache.js';
 import { throwError } from './src/errors.js';
-import { isAdmin, isChartParam, isActiveCommand, isAssetCommand, isMe, keyboardGlobalbanYesNo } from './src/helperfunctions.js';
+import { isAdmin, isChartParam, isActiveCommand, isAssetCommand, isMe, keyboardGlobalbanYesNo, getCoinGeckoId } from './src/helperfunctions.js';
 
 // init updater
 import { intervalCacheData } from './src/update.js';
@@ -46,7 +46,7 @@ import { watchdogBlacklist } from './src/watchdog_blacklist.js';
 
 // init chartbuilder
 import { generateChart } from './src/chart_generator.js';
-import { fetchImperator } from './src/clients.js';
+import { fetchImperator, fetchCoinGeckoOHLC, fetchBurnStats, fetchNumiaHistorical, fetchNumiaToken } from './src/clients.js';
 
 // init chart types & timeframes
 const tf = {
@@ -294,6 +294,22 @@ bot.on('message', async (msg) => {
                 else text = '<i>database not synced, please try again in a few minutes..</i>';
                 answer = await bot.sendMessage(msg.chat.id, text, tgOptions);
             }
+            // entrypoint burn statistics
+            if (msg.text.slice(0, 5).toLowerCase() == '/burn') {
+                let burnData = await fetchBurnStats();
+                if (burnData) {
+                    let lastUpdate = new Date(burnData.lastUpdate).toLocaleString('en-US');
+                    text = `<b>OSMO Supply Statistics</b>\n\n` +
+                        `Total Supply: <code>${burnData.totalSupply.toLocaleString('en-US')}</code> OSMO\n` +
+                        `Circulating: <code>${burnData.circulatingSupply.toLocaleString('en-US')}</code> OSMO\n` +
+                        `Burnt: <code>${burnData.burntSupply.toLocaleString('en-US')}</code> OSMO\n\n` +
+                        `<i>Last updated: ${lastUpdate}</i>`;
+                }
+                else {
+                    text = '<i>burn statistics unavailable</i>';
+                }
+                answer = await bot.sendMessage(msg.chat.id, text, tgOptions);
+            }
             // entrypoint charts
             if (msg.text.slice(0, 6).toLowerCase() == '/chart') {
                 let text = "";
@@ -316,27 +332,29 @@ bot.on('message', async (msg) => {
                                     let timeframe = command[3];
                                     if (Object.keys(tf).indexOf(timeframe) > -1) {
                                         tfval = tf[timeframe].value;
-                                        if (symbol != 'overview' && symbol != 'o' && symbol != 'osmosis') {
-                                            let data = await fetchImperator('tokens/historical/chart', { "symbol": symbol, "timeframe": tfval });
-                                            if (data) {
-                                                pic = await generateChart(data, type, symbol);
-                                                if (pic) {
-                                                    valid = true;
-                                                }
-                                                else err = true;
+                                        // Determine which symbol to use for chart
+                                        let chartSymbol = symbol;
+                                        if (symbol == 'overview' || symbol == 'o' || symbol == 'osmosis') {
+                                            chartSymbol = 'osmo';
+                                        }
+                                        // Try Numia API first (has volume data), fall back to CoinGecko
+                                        let data = await fetchNumiaHistorical(chartSymbol, tfval);
+                                        if (!data) {
+                                            // Fallback to CoinGecko if Numia fails
+                                            let coinGeckoId = getCoinGeckoId(chartSymbol);
+                                            if (coinGeckoId) {
+                                                data = await fetchCoinGeckoOHLC(coinGeckoId, tfval);
+                                            }
+                                        }
+                                        if (data) {
+                                            pic = await generateChart(data, type, symbol);
+                                            if (pic) {
+                                                valid = true;
                                             }
                                             else err = true;
                                         }
                                         else {
-                                            let data = await fetchImperator('tokens/historical/chart', { "symbol": 'osmo', "timeframe": tfval });
-                                            if (data) {
-                                                pic = await generateChart(data, type, symbol);
-                                                if (pic) {
-                                                    valid = true;
-                                                }
-                                                else err = true;
-                                            }
-                                            else err = true;
+                                            text = "No chart data available for " + chartSymbol.toUpperCase() + ". Try a different token.";
                                         }
                                     }
                                     else {
@@ -353,53 +371,51 @@ bot.on('message', async (msg) => {
                                     text = 'wrong number of arguments.\n\nuse "/chart type symbol timeframe"';
                                 }
                             }
-                            if (type == 'liquidity' || type == 'l') {
-                                if (symbol != 'overview' && symbol != 'o' && symbol != 'osmosis') {
-                                    let data = await fetchImperator('tokens/liquidity/chart', { "symbol": symbol });
-                                    if (data) {
-                                        pic = await generateChart(data, type, symbol);
-                                        if (pic) {
-                                            valid = true;
+                            if (type == 'volume' || type == 'v') {
+                                // Volume charts using Numia historical data (has volume in OHLCV)
+                                if (command.length >= 4) {
+                                    let tfval = 0;
+                                    let timeframe = command[3];
+                                    if (Object.keys(tf).indexOf(timeframe) > -1) {
+                                        tfval = tf[timeframe].value;
+                                        let chartSymbol = symbol;
+                                        if (symbol == 'overview' || symbol == 'o' || symbol == 'osmosis') {
+                                            chartSymbol = 'osmo';
                                         }
-                                        else err = true;
+                                        let data = await fetchNumiaHistorical(chartSymbol, tfval);
+                                        if (data) {
+                                            // Transform to volume histogram format
+                                            let volumeData = data.map(candle => ({
+                                                time: candle.time,
+                                                value: candle.volume || 0
+                                            }));
+                                            pic = await generateChart(volumeData, type, symbol);
+                                            if (pic) {
+                                                valid = true;
+                                            }
+                                            else err = true;
+                                        }
+                                        else {
+                                            text = "No volume data available for " + chartSymbol.toUpperCase() + ". Try a different token.";
+                                        }
                                     }
-                                    else err = true;
+                                    else {
+                                        let tfs = Object.keys(tf);
+                                        let allTfs = ""
+                                        tfs.forEach((timeframe) => {
+                                            allTfs = allTfs + timeframe + ', ';
+                                        });
+                                        allTfs = allTfs.slice(0, -2);
+                                        text = "don't know timeframe: " + command[3] + "\n\nAvailable timeframes:\n<code>" + allTfs + '</code>\n\nuse "/chart type symbol timeframe"';
+                                    }
                                 }
                                 else {
-                                    let data = await fetchImperator('liquidity/historical/chart', { "symbol": symbol });
-                                    if (data) {
-                                        pic = await generateChart(data, type, symbol);
-                                        if (pic) {
-                                            valid = true;
-                                        }
-                                        else err = true;
-                                    }
-                                    else err = true;
+                                    text = 'wrong number of arguments.\n\nuse "/chart volume symbol timeframe"';
                                 }
                             }
-                            else if (type == 'volume' || type == 'v') {
-                                if (symbol != 'overview' && symbol != 'o' && symbol != 'osmosis') {
-                                    let data = await fetchImperator('tokens/volume/chart', { "symbol": symbol });
-                                    if (data) {
-                                        pic = await generateChart(data, type, symbol);
-                                        if (pic) {
-                                            valid = true;
-                                        }
-                                        else err = true;
-                                    }
-                                    else err = true;
-                                }
-                                else {
-                                    let data = await fetchImperator('volume/historical/chart', { "symbol": symbol });
-                                    if (data) {
-                                        pic = await generateChart(data, type, symbol);
-                                        if (pic) {
-                                            valid = true;
-                                        }
-                                        else err = true;
-                                    }
-                                    else err = true;
-                                }
+                            if (type == 'liquidity' || type == 'l') {
+                                // Liquidity charts are not available from Numia public API
+                                text = "<i>Liquidity charts are currently unavailable.</i>\n\nPrice and volume charts are available:\n<code>/chart price " + symbol + " 1d</code>\n<code>/chart volume " + symbol + " 1d</code>";
                             }
                         }
                         else {

@@ -1,7 +1,7 @@
 import config from '../config.js'
 import cgids from '../coingecko_ids.js';
 
-import { fetchImperator, fetchOsmoLCD, CoinGeckoClient } from './clients.js';
+import { fetchImperator, fetchOsmoLCD, CoinGeckoClient, fetchNumiaTokens, fetchNumiaEarnStrategies, getNumiaStakingApr } from './clients.js';
 import { fixPoolArray, filterAPRs } from './helperfunctions.js';
 import { throwError } from './errors.js';
 
@@ -51,6 +51,21 @@ async function runImperatorHealthCheck() {
         console.log("Imperator ERROR!");
     }
     return res;
+}
+
+/**
+ * Health check for Numia API - fetches a single token to verify connectivity
+ * @returns {boolean} - true if API is responding, false otherwise
+ */
+async function runNumiaHealthCheck() {
+    console.log("running Numia healthcheck... URL: https://public-osmosis-api.numia.xyz");
+    let tokens = await fetchNumiaTokens();
+    if (tokens && tokens.length > 0) {
+        console.log("> Numia responding (" + tokens.length + " tokens available)");
+        return tokens;
+    }
+    console.log("Numia ERROR!");
+    return false;
 }
 
 async function runOsmoLCDhealthCheck() {
@@ -140,12 +155,52 @@ async function fetchImperatorData() {
     }
 }
 
+/**
+ * Fetches Osmosis data from Numia API (replacement for Imperator)
+ * @param {Array} tokens - Token data already fetched from health check
+ * @returns {Object} - Osmosis data object compatible with existing code
+ */
+async function fetchNumiaData(tokens) {
+    // Get earn strategies for staking APR
+    const earnStrategies = await fetchNumiaEarnStrategies();
+    const stakingApr = getNumiaStakingApr(earnStrategies);
+
+    // Calculate aggregate metrics from token data
+    let totalLiquidity = 0;
+    let totalVolume24h = 0;
+    tokens.forEach(token => {
+        if (token.liquidity) totalLiquidity += token.liquidity;
+        if (token.volume_24h) totalVolume24h += token.volume_24h;
+    });
+
+    // Filter to only tokens with actual data (non-null prices)
+    const activeTokens = tokens.filter(t => t.price !== null && t.liquidity > 0);
+
+    return {
+        "metrics": {
+            "liquidity_usd": totalLiquidity,
+            "liquidity_usd_24h": 0, // Not available from Numia public API
+            "volume_24h": totalVolume24h,
+            "volume_24h_change": 0 // Not available from Numia public API
+        },
+        "ibc": [], // IBC data not available from Numia public API
+        "tokens": activeTokens,
+        "pools": [], // Pool data not available from Numia public API
+        "apr_staking": stakingApr || 0,
+        "apr_all": [], // Per-pool APR not available, but earn strategies has some data
+        "earn_strategies": earnStrategies || [],
+        "lastUpdated": new Date().toISOString()
+    }
+}
+
 
 export {
     runImperatorHealthCheck,
+    runNumiaHealthCheck,
     runOsmoLCDhealthCheck,
     runCoinGeckoHealthCheck,
     fetchImperatorData,
+    fetchNumiaData,
     resolveOsmoStakingStats,
     fetchGeckoData,
 }
